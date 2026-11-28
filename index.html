@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#5b3a29">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>حاسبة الكوست</title>
+<style>
+:root{--brown:#5b3a29;--accent:#c8742c;--cream:#faf5ef;--line:#e6dccf;--red:#b3392f;--green:#2f7d4f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--cream);color:#2b2118;padding-bottom:70px}
+header{position:sticky;top:0;z-index:5;background:var(--brown);color:#fff;display:flex;align-items:center;gap:8px;padding:10px 12px}
+header b{flex:1;font-size:17px}
+header select{max-width:42%;padding:6px;border-radius:8px;border:0}
+#lockBtn{background:#ffffff22;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:14px}
+main{padding:12px;max-width:900px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line);z-index:5}
+nav button{flex:1;border:0;background:none;padding:10px 2px;font-size:12px;color:#7a6a5c}
+nav button.on{color:var(--accent);font-weight:700;border-top:3px solid var(--accent);padding-top:7px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.tag{background:#f3e6d6;color:var(--brown);border-radius:20px;padding:2px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;color:#7a6a5c;text-align:center}
+.grid b{display:block;font-size:15px;color:#2b2118}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn,.row button,.bar button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px}
+.btn.ghost,.row button.ghost{background:#efe5d8;color:var(--brown)}
+.btn.red,.row button.red{background:var(--red)}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;background:#fff;margin:4px 0 8px}
+label{font-size:13px;color:#6b5a4c;display:block}
+h3,h4{margin:6px 0 10px;color:var(--brown)}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.bar input{margin:0}
+.muted{color:#8a7a6c;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{border:1px solid var(--line);padding:6px;text-align:center}
+th{background:#f3e6d6}
+.scroll{overflow-x:auto;border-radius:8px}
+tr.tot td{font-weight:700;background:#faf0e2}
+#modal{display:none;position:fixed;inset:0;background:#0007;z-index:20;align-items:flex-end;justify-content:center}
+#modal.show{display:flex}
+#modal .box{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+.ing{display:grid;grid-template-columns:1fr 90px 36px;gap:6px;align-items:center}
+.ing input,.ing select{margin:2px 0}
+.ing .x{background:var(--red);color:#fff;border:0;border-radius:8px;height:38px}
+.prev{background:#faf0e2;border-radius:10px;padding:10px;font-size:14px;margin:8px 0}
+#toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#2b2118;color:#fff;padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;z-index:30;pointer-events:none}
+#toast.show{opacity:1}
+.warn{background:#fff3cd;border:1px solid #ecd48a;border-radius:10px;padding:10px;font-size:13px;margin-bottom:10px}
+.off{position:fixed;top:0;left:0;right:0;height:3px;background:var(--red);z-index:9;display:none}
+</style>
+</head>
+<body>
+<div class="off" id="off"></div>
+<header>
+  <b>☕ حاسبة الكوست</b>
+  <select id="brSel" onchange="S.branch=this.value;save();render()"></select>
+  <span id="cloud" onclick="sync()" style="font-size:13px;cursor:pointer"></span>
+  <button id="lockBtn" onclick="toggleLock()"></button>
+</header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<div id="modal" onclick="if(event.target===this)closeModal()"></div>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
+const fmt=n=>(+n||0).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
+const r2=n=>Math.round((+n||0)*100)/100;
+const CATS=['بانكيك','وافل','مشروبات','سناكس','سندوتشات','عصائر','كيك','أخرى'];
+const UNITS=['كجم','جم','لتر','مل','قطعة','علبة','كيس'];
+const MTYPES=['خامة','نظافة'];
+const MV={open:'رصيد أول المدة',buy:'شراء / استلام',in:'تحويل وارد',out:'تحويل صادر',close:'جرد آخر المدة'};
+const KEY='costapp_v1';
+const nowM=()=>new Date().toISOString().slice(0,7);
+const M={inv:nowM(),waste:nowM(),rep:nowM()};
+let R={type:'prod'};
+let tab='products';
+let unlocked=false;
+
+/* ---------- التخزين المحلي (الأوفلاين) ---------- */
+function fresh(){return{branches:[{id:'b1',name:'الفرع الرئيسي'}],branch:'b1',code:null,target:30,materials:[],products:[],waste:[],moves:[],updated:0,tomb:{},lastSync:0,lastPush:0,cfgU:0}}
+function load(){try{const j=localStorage.getItem(KEY);if(j)return Object.assign(fresh(),JSON.parse(j))}catch(e){}return fresh()}
+let S=load();
+const COLLS=['materials','products','waste','moves'];
+let H={},HC={};
+const cfgOf=()=>JSON.stringify({branches:S.branches,code:S.code,target:S.target});
+function initH(){
+  S.tomb=S.tomb||{};H={};HC={};
+  COLLS.forEach(c=>S[c].forEach(it=>{if(it._u){const{_u,...r}=it;H[it.id]=hsh(JSON.stringify(r));HC[it.id]=c}}));
+  if(S.cfgH===undefined)S.cfgH=hsh(cfgOf());
+}
+/* تعليم العناصر المتغيّرة بوقت التعديل، وتسجيل المحذوفات */
+function stamp(){
+  const now=Date.now(),seen={};
+  COLLS.forEach(c=>S[c].forEach(it=>{
+    seen[it.id]=1;const{_u,...r}=it;const h=hsh(JSON.stringify(r));
+    if(!it._u||H[it.id]!==h){it._u=now;H[it.id]=h;HC[it.id]=c}
+    delete S.tomb[it.id];
+  }));
+  Object.keys(H).forEach(id=>{if(!seen[id]){S.tomb[id]={c:HC[id],u:now};delete H[id];delete HC[id]}});
+  const ch=hsh(cfgOf());if(ch!==S.cfgH){S.cfgH=ch;S.cfgU=now}
+}
+function persist(){S.updated=Date.now();stamp();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('تعذر الحفظ على الجهاز')}}
+function save(){persist();queueSync()}
+
+/* ---------- أدوات ---------- */
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
+function modal(h){const m=$('#modal');m.innerHTML='<div class="box">'+h+'</div>';m.classList.add('show')}
+function closeModal(){$('#modal').classList.remove('show')}
+const hsh=s=>{let h=5381;for(const c of String(s))h=((h<<5)+h+c.charCodeAt(0))|0;return String(h)};
+const mat=id=>S.materials.find(m=>m.id===id);
+const prod=id=>S.products.find(p=>p.id===id);
+const brName=id=>(S.branches.find(b=>b.id===id)||{}).name||'';
+
+/* ---------- كود المدير ---------- */
+function guard(fn){
+  if(unlocked){fn();return}
+  if(!S.code){
+    modal(`<h3>تعيين كود المدير</h3><p class="muted">الكود بيقفل التسجيل والتقارير. اختار كود 4 أرقام أو أكتر.</p>
+    <input id="c1" type="password" inputmode="numeric" placeholder="الكود الجديد">
+    <input id="c2" type="password" inputmode="numeric" placeholder="تأكيد الكود">
+    <div class="row"><button id="ok">حفظ</button><button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
+    $('#ok').onclick=()=>{const a=$('#c1').value,b=$('#c2').value;
+      if(a.length<4)return toast('الكود 4 أرقام على الأقل');
+      if(a!==b)return toast('الكودين مش متطابقين');
+      S.code=hsh(a);save();unlocked=true;closeModal();render();fn&&fn()};
+    return}
+  modal(`<h3>كود المدير</h3><input id="c1" type="password" inputmode="numeric" placeholder="أدخل الكود" autofocus>
+  <div class="row"><button id="ok">فتح</button><button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
+  const go=()=>{if(hsh($('#c1').value)===S.code){unlocked=true;closeModal();render();fn&&fn()}else{toast('الكود غلط')}};
+  $('#ok').onclick=go;$('#c1').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+function toggleLock(){if(unlocked){unlocked=false;toast('تم القفل');render()}else guard()}
+
+/* ---------- الحسابات ---------- */
+function pcost(p){return(p.ings||[]).reduce((t,i)=>{const m=mat(i.mid);return t+(m?i.qty*m.price:0)},0)}
+function punit(p){return pcost(p)/(p.yield||1)}
+function ptotal(p){return punit(p)*(1+(p.waste||0)/100)}
+function psug(p){return ptotal(p)/((S.target||30)/100)}
+
+function invRows(month,branch){
+  const mv=S.moves.filter(x=>x.branch===branch&&x.month===month);
+  return S.materials.map(m=>{
+    const g=t=>mv.filter(x=>x.mid===m.id&&x.type===t).reduce((a,x)=>a+x.qty,0);
+    const o=g('open'),p=g('buy'),i=g('in'),u=g('out'),c=g('close');
+    const hasClose=mv.some(x=>x.mid===m.id&&x.type==='close');
+    const used=o+p+i-u-c;
+    return{m,o,p,i,u,c,hasClose,used,cost:used*m.price};
+  }).filter(r=>r.o||r.p||r.i||r.u||r.hasClose);
+}
+
+/* ---------- التقارير ---------- */
+function repProducts(){
+  return{title:'تكلفة المنتجات',head:['المنتج','القسم','الخارج','تكلفة الوحدة','ويست %','التكلفة بالويست','السعر المقترح','سعر البيع','نسبة الكوست %'],
+  rows:S.products.map(p=>[p.name,p.cat,p.yield,r2(punit(p)),p.waste||0,r2(ptotal(p)),r2(psug(p)),p.price||'',p.price?r2(ptotal(p)/p.price*100):''])};
+}
+function repWaste(month){
+  const l=S.waste.filter(w=>w.branch===S.branch&&w.month===month).sort((a,b)=>a.date<b.date?-1:1);
+  const rows=l.map(w=>[w.date,w.kind==='p'?'منتج':'خامة',w.name,w.qty,r2(w.uc),r2(w.qty*w.uc),w.note||'']);
+  const tot=l.reduce((a,w)=>a+w.qty*w.uc,0);
+  rows.push(['الإجمالي','','','','',r2(tot),'']);
+  return{title:`الويست ${month} - ${brName(S.branch)}`,head:['التاريخ','النوع','الصنف','الكمية','تكلفة الوحدة','الإجمالي','ملاحظة'],rows};
+}
+function repInv(month){
+  const rs=invRows(month,S.branch);
+  const rows=rs.map(r=>[r.m.name,r.m.unit,r2(r.o),r2(r.p),r2(r.i),r2(r.u),r.hasClose?r2(r.c):'لم يُجرد',r.hasClose?r2(r.used):'',r2(r.m.price),r.hasClose?r2(r.cost):'']);
+  const tot=rs.filter(r=>r.hasClose).reduce((a,r)=>a+r.cost,0);
+  rows.push(['إجمالي التكلفة الفعلية','','','','','','','','',r2(tot)]);
+  return{title:`التكلفة الشهرية ${month} - ${brName(S.branch)}`,head:['الخامة','الوحدة','أول المدة','مشتريات','تحويل وارد','تحويل صادر','آخر المدة','المستهلك','السعر','التكلفة'],rows};
+}
+function getReport(){return R.type==='prod'?repProducts():R.type==='waste'?repWaste(M.rep):repInv(M.rep)}
+function tableHTML(r){
+  return`<table dir="rtl"><thead><tr>${r.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${r.rows.map((x,i)=>`<tr class="${i===r.rows.length-1&&r.type!=='prod'&&String(x[0]).startsWith('إجمالي')||x[0]==='الإجمالي'?'tot':''}">${x.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function exportXls(){guard(()=>{const r=getReport();
+  const html=`<html dir="rtl"><head><meta charset="utf-8"></head><body><h3>${esc(r.title)}</h3><table border="1">${tableHTML(r).replace(/^<table[^>]*>/,'').replace(/<\/table>$/,'')}</table></body></html>`;
+  dl(new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel'}),r.title+'.xls')})}
+function exportPdf(){guard(()=>{const r=getReport();
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';document.body.appendChild(f);
+  const d=f.contentWindow.document;d.open();
+  d.write(`<html dir="rtl"><head><meta charset="utf-8"><title>${esc(r.title)}</title><style>body{font-family:Tahoma,Arial,sans-serif;padding:16px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #999;padding:5px;text-align:center}th{background:#eee}tr.tot td{font-weight:bold;background:#f6f6f6}</style></head><body><h3>${esc(r.title)}</h3><p style="font-size:12px;color:#666">${new Date().toLocaleString('ar-EG')}</p>${tableHTML(r)}</body></html>`);
+  d.close();setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},300)})}
+
+/* ---------- الشاشات ---------- */
+const TABS=[['products','المنتجات'],['materials','الخامات'],['waste','الويست'],['inv','الجرد'],['rep','التقارير'],['set','الإعدادات']];
+function render(keep){
+  needRender=false;
+  $('#brSel').innerHTML=S.branches.map(b=>`<option value="${b.id}" ${b.id===S.branch?'selected':''}>${esc(b.name)}</option>`).join('');
+  $('#lockBtn').textContent=unlocked?'🔓 مفتوح':'🔒 مقفول';
+  $('#nav').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="tab='${k}';render()">${l}</button>`).join('');
+  const v={products:viewProducts,materials:viewMaterials,waste:viewWaste,inv:viewInv,rep:viewRep,set:viewSet}[tab];
+  $('#main').innerHTML=v();
+  if(tab==='waste')wasteItems();
+  if(keep!==true)window.scrollTo(0,0);
+}
+function filterList(q){q=q.trim().toLowerCase();document.querySelectorAll('.it').forEach(e=>e.style.display=e.dataset.t.toLowerCase().includes(q)?'':'none')}
+
+/* المنتجات */
+function viewProducts(){
+  let h=`<div class="bar"><input placeholder="بحث..." oninput="filterList(this.value)"><button onclick="editProduct()">+ منتج</button></div>`;
+  if(!S.materials.length)h+=`<div class="warn">ابدأ بإضافة الخامات من تبويب «الخامات» عشان تقدر تكوّن المنتجات.</div>`;
+  if(!S.products.length)return h+`<p class="muted">لسه مفيش منتجات.</p>`;
+  CATS.forEach(c=>{
+    const l=S.products.filter(p=>p.cat===c);if(!l.length)return;
+    h+=`<h4>${c}</h4>`+l.map(p=>`<div class="card it" data-t="${esc(p.name+' '+p.cat)}">
+      <div class="top"><b>${esc(p.name)}</b><span class="tag">خارج ${p.yield}</span></div>
+      <div class="grid"><div>تكلفة الوحدة<b>${fmt(punit(p))}</b></div><div>بالويست (${p.waste||0}%)<b>${fmt(ptotal(p))}</b></div><div>سعر مقترح<b>${fmt(psug(p))}</b></div></div>
+      ${p.price?`<p class="muted">سعر البيع ${fmt(p.price)} — نسبة الكوست ${fmt(ptotal(p)/p.price*100)}%</p>`:''}
+      <div class="row"><button onclick="editProduct('${p.id}')">تعديل</button><button class="ghost" onclick="dupProduct('${p.id}')">نسخ</button><button class="red" onclick="delProduct('${p.id}')">حذف</button></div></div>`).join('');
+  });
+  return h;
+}
+function editProduct(id){guard(()=>{
+  if(!S.materials.length)return toast('أضف خامات الأول');
+  const ex=id&&prod(id);
+  const d=ex?JSON.parse(JSON.stringify(ex)):{id:uid(),name:'',cat:CATS[0],yield:1,waste:0,price:0,ings:[]};
+  const collect=()=>{d.name=$('#f_name').value.trim();d.cat=$('#f_cat').value;d.yield=+$('#f_yield').value||1;d.waste=+$('#f_waste').value||0;d.price=+$('#f_price').value||0;
+    d.ings=[...document.querySelectorAll('.ing')].map(r=>({mid:r.querySelector('select').value,qty:+r.querySelector('input').value||0}))};
+  const prev=()=>{collect();$('#prev').innerHTML=`تكلفة الوجبة كلها: <b>${fmt(pcost(d))}</b><br>تكلفة الوحدة: <b>${fmt(punit(d))}</b> — بالويست: <b>${fmt(ptotal(d))}</b><br>السعر المقترح (كوست ${S.target}%): <b>${fmt(psug(d))}</b>`};
+  const draw=()=>{
+    const row=i=>`<div class="ing"><select>${S.materials.map(m=>`<option value="${m.id}" ${m.id===i.mid?'selected':''}>${esc(m.name)} (${esc(m.unit)})</option>`).join('')}</select><input type="number" step="any" min="0" inputmode="decimal" placeholder="الكمية" value="${i.qty||''}"><button class="x" type="button" data-rm>✕</button></div>`;
+    modal(`<h3>${ex?'تعديل منتج':'منتج جديد'}</h3>
+    <label>الاسم<input id="f_name" value="${esc(d.name)}"></label>
+    <label>القسم<select id="f_cat">${CATS.map(c=>`<option ${c===d.cat?'selected':''}>${c}</option>`).join('')}</select></label>
+    <label>الخارج (عدد الوحدات من الوصفة)<input id="f_yield" type="number" step="any" min="0" inputmode="decimal" value="${d.yield}"></label>
+    <label>نسبة الويست %<input id="f_waste" type="number" step="any" min="0" inputmode="decimal" value="${d.waste}"></label>
+    <label>سعر البيع الحالي (اختياري)<input id="f_price" type="number" step="any" min="0" inputmode="decimal" value="${d.price||''}"></label>
+    <h4>المكونات</h4><div id="ings">${d.ings.map(row).join('')}</div>
+    <div class="row"><button class="ghost" type="button" id="addIng">+ مكوّن</button></div>
+    <div class="prev" id="prev"></div>
+    <div class="row"><button id="sv">حفظ</button><button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
+    $('#addIng').onclick=()=>{collect();d.ings.push({mid:S.materials[0].id,qty:0});draw()};
+    document.querySelectorAll('[data-rm]').forEach((b,i)=>b.onclick=()=>{collect();d.ings.splice(i,1);draw()});
+    $('#modal').querySelector('.box').oninput=prev;$('#modal').querySelector('.box').onchange=prev;
+    $('#sv').onclick=()=>{collect();if(!d.name)return toast('اكتب اسم المنتج');
+      d.ings=d.ings.filter(i=>i.qty>0);
+      if(ex)Object.assign(ex,d);else S.products.push(d);
+      save();closeModal();render();toast('تم الحفظ')};
+    prev();
+  };
+  draw();
+})}
+function dupProduct(id){guard(()=>{const p=prod(id);const c=JSON.parse(JSON.stringify(p));c.id=uid();c.name+=' (نسخة)';S.products.push(c);save();render()})}
+function delProduct(id){guard(()=>{if(confirm('حذف المنتج؟')){S.products=S.products.filter(p=>p.id!==id);save();render()}})}
+
+/* الخامات */
+function viewMaterials(){
+  let h=`<div class="bar"><input placeholder="بحث..." oninput="filterList(this.value)"><button onclick="editMat()">+ خامة</button></div>`;
+  if(!S.materials.length)return h+`<p class="muted">لسه مفيش خامات. أضف الخامات وأسعارها (والمنظفات كمان).</p>`;
+  h+=`<div class="scroll"><table><thead><tr><th>الخامة</th><th>النوع</th><th>الوحدة</th><th>السعر</th><th></th></tr></thead><tbody>`;
+  h+=S.materials.slice().sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(m=>`<tr class="it" data-t="${esc(m.name)}"><td>${esc(m.name)}</td><td>${esc(m.type)}</td><td>${esc(m.unit)}</td><td>${fmt(m.price)}</td><td><button class="btn" style="padding:4px 10px" onclick="editMat('${m.id}')">تعديل</button></td></tr>`).join('');
+  return h+`</tbody></table></div><p class="muted">سعر الخامة بيتعدّل يدويًا فقط، وكل المنتجات بتتحدث تلقائيًا.</p>`;
+}
+function editMat(id){guard(()=>{
+  const m=id?mat(id):{id:uid(),name:'',unit:UNITS[0],price:0,type:MTYPES[0]};
+  modal(`<h3>${id?'تعديل خامة':'خامة جديدة'}</h3>
+  <label>الاسم<input id="m_name" value="${esc(m.name)}"></label>
+  <label>النوع<select id="m_type">${MTYPES.map(t=>`<option ${t===m.type?'selected':''}>${t}</option>`).join('')}</select></label>
+  <label>الوحدة<select id="m_unit">${UNITS.map(u=>`<option ${u===m.unit?'selected':''}>${u}</option>`).join('')}</select></label>
+  <label>السعر لكل وحدة<input id="m_price" type="number" step="any" min="0" inputmode="decimal" value="${m.price||''}"></label>
+  <div class="row"><button id="sv">حفظ</button>${id?`<button class="red" id="dl">حذف</button>`:''}<button class="ghost" onclick="closeModal()">إلغاء</button></div>`);
+  $('#sv').onclick=()=>{const n=$('#m_name').value.trim();if(!n)return toast('اكتب الاسم');
+    m.name=n;m.type=$('#m_type').value;m.unit=$('#m_unit').value;m.price=+$('#m_price').value||0;
+    if(!id)S.materials.push(m);save();closeModal();render();toast('تم الحفظ')};
+  if(id)$('#dl').onclick=()=>{
+    if(S.products.some(p=>(p.ings||[]).some(i=>i.mid===id)))return toast('الخامة مستخدمة في منتجات، شيلها منها الأول');
+    if(confirm('حذف الخامة؟')){S.materials=S.materials.filter(x=>x.id!==id);S.moves=S.moves.filter(x=>x.mid!==id);save();closeModal();render()}};
+})}
+
+/* الويست */
+function viewWaste(){
+  const l=S.waste.filter(w=>w.branch===S.branch&&w.month===M.waste).sort((a,b)=>a.date<b.date?1:-1);
+  const tot=l.reduce((a,w)=>a+w.qty*w.uc,0);
+  let h=`<div class="card"><label>الشهر<input type="month" value="${M.waste}" onchange="M.waste=this.value;render()"></label>
+  <label>النوع<select id="w_kind" onchange="wasteItems()"><option value="p">منتج</option><option value="m">خامة</option></select></label>
+  <label>الصنف<select id="w_item"></select></label>
+  <label>الكمية<input id="w_qty" type="number" step="any" min="0" inputmode="decimal"></label>
+  <label>التاريخ<input id="w_date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
+  <label>ملاحظة<input id="w_note"></label>
+  <div class="row"><button onclick="addWaste()">تسجيل ويست</button></div></div>`;
+  h+=`<h4>ويست ${M.waste} — ${esc(brName(S.branch))} (الإجمالي ${fmt(tot)})</h4>`;
+  if(!l.length)return h+`<p class="muted">مفيش ويست مسجل للشهر ده.</p>`;
+  h+=`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>التكلفة</th><th></th></tr></thead><tbody>`+
+  l.map(w=>`<tr><td>${esc(w.date.slice(5))}</td><td>${esc(w.name)}</td><td>${w.qty}</td><td>${fmt(w.qty*w.uc)}</td><td><button class="btn red" style="padding:3px 9px" onclick="delWaste('${w.id}')">✕</button></td></tr>`).join('')+`</tbody></table></div>`;
+  return h;
+}
+function wasteItems(){
+  const k=$('#w_kind');if(!k)return;
+  $('#w_item').innerHTML=(k.value==='p'?S.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`):S.materials.map(m=>`<option value="${m.id}">${esc(m.name)} (${esc(m.unit)})</option>`)).join('');
+}
+function addWaste(){guard(()=>{
+  const kind=$('#w_kind').value,id=$('#w_item').value,qty=+$('#w_qty').value,date=$('#w_date').value;
+  if(!id||!(qty>0)||!date)return toast('كمّل البيانات');
+  const it=kind==='p'?prod(id):mat(id);
+  S.waste.push({id:uid(),branch:S.branch,month:date.slice(0,7),date,kind,ref:id,name:it.name,qty,uc:kind==='p'?punit(it):it.price,note:$('#w_note').value.trim()});
+  M.waste=date.slice(0,7);save();render();toast('تم التسجيل')})}
+function delWaste(id){guard(()=>{S.waste=S.waste.filter(w=>w.id!==id);save();render()})}
+
+/* الجرد والاستلام والتحويلات */
+function viewInv(){
+  const rs=invRows(M.inv,S.branch);
+  const tot=rs.filter(r=>r.hasClose).reduce((a,r)=>a+r.cost,0);
+  const mv=S.moves.filter(x=>x.branch===S.branch&&x.month===M.inv).sort((a,b)=>b.t-a.t);
+  let h=`<div class="card"><label>الشهر<input type="month" value="${M.inv}" onchange="M.inv=this.value;render()"></label>
+  <label>نوع الحركة<select id="v_type">${Object.entries(MV).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
+  <label>الخامة<select id="v_mat">${S.materials.map(m=>`<option value="${m.id}">${esc(m.name)} (${esc(m.unit)})</option>`).join('')}</select></label>
+  <label>الكمية<input id="v_qty" type="number" step="any" min="0" inputmode="decimal"></label>
+  <label>ملاحظة (مثلاً: من/إلى أي فرع أو المخزن الرئيسي)<input id="v_note"></label>
+  <div class="row"><button onclick="addMove()">تسجيل</button><button class="ghost" onclick="carryOpen()">ترحيل جرد الشهر السابق كأول مدة</button></div></div>`;
+  h+=`<h4>التكلفة الفعلية للشهر: ${fmt(tot)}</h4><p class="muted">= أول المدة + مشتريات + تحويل وارد − تحويل صادر − جرد آخر المدة</p>`;
+  if(rs.length){
+    h+=`<div class="scroll"><table><thead><tr><th>الخامة</th><th>أول</th><th>شراء</th><th>وارد</th><th>صادر</th><th>آخر</th><th>التكلفة</th></tr></thead><tbody>`+
+    rs.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${r2(r.o)}</td><td>${r2(r.p)}</td><td>${r2(r.i)}</td><td>${r2(r.u)}</td><td>${r.hasClose?r2(r.c):'—'}</td><td>${r.hasClose?fmt(r.cost):'لم يُجرد'}</td></tr>`).join('')+`</tbody></table></div>`;
+  }
+  if(mv.length){
+    h+=`<h4>سجل الحركات</h4>`+mv.map(x=>{const m=mat(x.mid);return`<div class="card" style="padding:8px;display:flex;justify-content:space-between;align-items:center;gap:6px"><div><b>${esc(m?m.name:'؟')}</b> — ${x.qty} ${esc(m?m.unit:'')}<br><span class="muted">${MV[x.type]}${x.note?' — '+esc(x.note):''}</span></div><button class="btn red" style="padding:4px 10px" onclick="delMove('${x.id}')">✕</button></div>`}).join('');
+  }
+  return h;
+}
+function addMove(){guard(()=>{
+  const mid=$('#v_mat').value,qty=+$('#v_qty').value;
+  if(!mid||!(qty>=0)||$('#v_qty').value==='')return toast('اكتب الكمية');
+  S.moves.push({id:uid(),branch:S.branch,month:M.inv,type:$('#v_type').value,mid,qty,note:$('#v_note').value.trim(),t:Date.now()});
+  save();render();toast('تم التسجيل')})}
+function delMove(id){guard(()=>{S.moves=S.moves.filter(x=>x.id!==id);save();render()})}
+function carryOpen(){guard(()=>{
+  const [y,m]=M.inv.split('-').map(Number);const pm=m===1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,'0')}`;
+  if(S.moves.some(x=>x.branch===S.branch&&x.month===M.inv&&x.type==='open'))return toast('فيه رصيد أول مدة مسجل بالفعل');
+  const prev=S.moves.filter(x=>x.branch===S.branch&&x.month===pm&&x.type==='close');
+  if(!prev.length)return toast('مفيش جرد مسجل للشهر السابق');
+  const sum={};prev.forEach(x=>sum[x.mid]=(sum[x.mid]||0)+x.qty);
+  Object.entries(sum).forEach(([mid,qty])=>S.moves.push({id:uid(),branch:S.branch,month:M.inv,type:'open',mid,qty,note:'مرحّل من '+pm,t:Date.now()}));
+  save();render();toast('تم الترحيل')})}
+
+/* التقارير */
+function viewRep(){
+  if(!unlocked)return`<div class="card"><h3>التقارير مقفولة</h3><p class="muted">أدخل كود المدير لعرضها وتصديرها.</p><div class="row"><button onclick="guard()">فتح</button></div></div>`;
+  const r=getReport();r.type=R.type;
+  return`<div class="card"><label>التقرير<select onchange="R.type=this.value;render()"><option value="prod" ${R.type==='prod'?'selected':''}>تكلفة المنتجات</option><option value="waste" ${R.type==='waste'?'selected':''}>الويست الشهري</option><option value="inv" ${R.type==='inv'?'selected':''}>التكلفة الشهرية (الجرد)</option></select></label>
+  ${R.type!=='prod'?`<label>الشهر<input type="month" value="${M.rep}" onchange="M.rep=this.value;render()"></label>`:''}
+  <div class="row"><button onclick="exportPdf()">تصدير PDF</button><button class="ghost" onclick="exportXls()">تصدير Excel</button></div></div>
+  <h4>${esc(r.title)}</h4><div class="scroll">${tableHTML(r)}</div>`;
+}
+
+/* الإعدادات */
+function viewSet(){
+  return`<div class="card"><h4>الفروع</h4>${S.branches.map(b=>`<div class="row" style="margin:4px 0;align-items:center"><span style="flex:1">${esc(b.name)}</span><button class="ghost" onclick="renBranch('${b.id}')">تغيير الاسم</button></div>`).join('')}
+  <div class="row"><button onclick="addBranch()">+ فرع جديد</button></div></div>
+  <div class="card"><h4>نسبة الكوست المستهدفة</h4><p class="muted">بتُستخدم لحساب السعر المقترح (التكلفة ÷ النسبة).</p>
+  <input type="number" min="1" max="100" value="${S.target}" onchange="setTarget(this.value)"></div>
+  <div class="card"><h4>كود المدير</h4><div class="row"><button onclick="changeCode()">تغيير الكود</button></div>
+  <p class="muted">القفل ده على مستوى التطبيق فقط. للحماية الحقيقية للبيانات المشتركة هنحتاج قواعد Firebase.</p></div>
+  <div class="card"><h4>المزامنة (Firebase)</h4>
+  <p class="muted">الحالة: ${({ok:'متزامن ✓',sync:'جاري المزامنة…',err:'فشلت المزامنة، هتتكرر تلقائيًا',off:'أوفلاين، هتتزامن لما النت يرجع'})[cloud]||'لم تتم بعد'}<br>آخر مزامنة: ${S.lastSync?new Date(S.lastSync).toLocaleString('ar-EG'):'—'}</p>
+  <div class="row"><button onclick="sync()">مزامنة الآن</button><button class="ghost" onclick="fullSync()">رفع ومقارنة كل البيانات</button></div></div>
+  <div class="card"><h4>نسخة احتياطية</h4><p class="muted">آخر حفظ: ${S.updated?new Date(S.updated).toLocaleString('ar-EG'):'—'}. البيانات محفوظة على الجهاز، فاعمل نسخة احتياطية دورياً.</p>
+  <div class="row"><button onclick="backup()">تصدير نسخة</button><button class="ghost" onclick="$('#imp').click()">استرجاع نسخة</button></div>
+  <input type="file" id="imp" accept=".json" style="display:none" onchange="restore(this.files[0])"></div>`;
+}
+function addBranch(){guard(()=>{const n=prompt('اسم الفرع');if(n&&n.trim()){const b={id:uid(),name:n.trim()};S.branches.push(b);S.branch=b.id;save();render()}})}
+function renBranch(id){guard(()=>{const b=S.branches.find(x=>x.id===id);const n=prompt('الاسم الجديد',b.name);if(n&&n.trim()){b.name=n.trim();save();render()}})}
+function setTarget(v){guard(()=>{S.target=Math.min(100,Math.max(1,+v||30));save();render()})}
+function changeCode(){guard(()=>{S.code=null;unlocked=false;save();guard()})}
+function backup(){guard(()=>dl(new Blob([JSON.stringify(S)],{type:'application/json'}),'cost-backup-'+new Date().toISOString().slice(0,10)+'.json'))}
+function restore(f){if(!f)return;guard(()=>{const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.materials||!d.products)throw 0;if(confirm('هيتم استبدال البيانات الحالية. متأكد؟')){S=Object.assign(fresh(),d);S.lastSync=0;S.lastPush=0;initH();save();render();toast('تم الاسترجاع')}}catch(e){toast('الملف غير صالح')}};r.readAsText(f)})}
+
+/* حالة الاتصال + Service Worker */
+/* ---------- المزامنة مع Firebase (Firestore عبر REST، بدون مكتبات) ---------- */
+const FB={pid:'cost-calculator-28cfb',key:'AIzaSyAKCBXKW-hTQr9tP02XXrthAJyLpKYYMFE'};
+const FS='https://firestore.googleapis.com/v1/projects/'+FB.pid+'/databases/(default)/documents';
+let syncing=false,syncTimer=null,cloud='',needRender=false;
+function setCloud(s){cloud=s;const e=$('#cloud');if(e)e.textContent=({ok:'☁️✓',sync:'☁️…',err:'⚠️☁️',off:'📴'})[s]||'☁️'}
+function queueSync(){clearTimeout(syncTimer);syncTimer=setTimeout(sync,2500)}
+async function fsPost(path,body){
+  const r=await fetch(FS+path+'?key='+FB.key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok)throw new Error('HTTP '+r.status);return r.json();
+}
+async function pull(c,since){
+  const res=await fsPost(':runQuery',{structuredQuery:{from:[{collectionId:c}],where:{fieldFilter:{field:{fieldPath:'u'},op:'GREATER_THAN',value:{integerValue:String(since)}}}}});
+  return res.filter(x=>x.document).map(x=>{const f=x.document.fields||{};
+    return{id:x.document.name.split('/').pop(),d:f.d?f.d.stringValue||'':'',u:f.u?+f.u.integerValue:0,x:!!(f.x&&f.x.booleanValue)}});
+}
+function wr(c,id,d,u,x){return{update:{name:'projects/'+FB.pid+'/databases/(default)/documents/'+c+'/'+id,fields:{d:{stringValue:d},u:{integerValue:String(u)},x:{booleanValue:!!x}}}}}
+async function sync(){
+  if(syncing)return;
+  if(!navigator.onLine){setCloud('off');return}
+  syncing=true;setCloud('sync');
+  try{
+    const start=Date.now(),since=Math.max(0,(S.lastSync||0)-120000),lp=S.lastPush||0;
+    let changed=false;const out=[];
+    for(const c of COLLS){
+      const rem=await pull(c,since),rm={};
+      rem.forEach(r=>{
+        rm[r.id]=r;
+        const i=S[c].findIndex(x=>x.id===r.id);
+        const lu=i>=0?(S[c][i]._u||0):(S.tomb[r.id]?S.tomb[r.id].u:0);
+        if(r.u<=lu)return;
+        if(r.x){if(i>=0)S[c].splice(i,1);delete H[r.id];delete HC[r.id];S.tomb[r.id]={c:c,u:r.u};changed=true}
+        else{let it;try{it=JSON.parse(r.d)}catch(e){return}
+          it._u=r.u;const{_u,...rest}=it;H[it.id]=hsh(JSON.stringify(rest));HC[it.id]=c;
+          if(i>=0)S[c][i]=it;else S[c].push(it);delete S.tomb[it.id];changed=true}
+      });
+      S[c].forEach(it=>{if((it._u||0)>lp&&!(rm[it.id]&&rm[it.id].u>=it._u)){const{_u,...rest}=it;out.push(wr(c,it.id,JSON.stringify(rest),it._u,false))}});
+      Object.keys(S.tomb).forEach(id=>{const t=S.tomb[id];if(t.c===c&&t.u>lp&&!(rm[id]&&rm[id].u>=t.u))out.push(wr(c,id,'',t.u,true))});
+    }
+    const cr=await pull('config',since),rc=cr.find(r=>r.id==='main');
+    if(rc&&rc.u>(S.cfgU||0)){
+      try{const g=JSON.parse(rc.d);if(g.branches&&g.branches.length)S.branches=g.branches;S.code=g.code===undefined?S.code:g.code;S.target=g.target||S.target;S.cfgU=rc.u;S.cfgH=hsh(cfgOf());changed=true}catch(e){}
+    }else if((S.cfgU||0)>lp&&!(rc&&rc.u>=S.cfgU)){out.push(wr('config','main',cfgOf(),S.cfgU,false))}
+    if(!S.branches.some(b=>b.id===S.branch))S.branch=S.branches[0].id;
+    for(let i=0;i<out.length;i+=400)await fsPost(':commit',{writes:out.slice(i,i+400)});
+    S.lastSync=start;S.lastPush=start;persist();
+    setCloud('ok');
+    if(changed){const a=document.activeElement;if(document.getElementById('modal').classList.contains('show')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.closest('#main')))needRender=true;else render(true)}
+  }catch(e){console.warn('sync',e);setCloud('err')}
+  finally{syncing=false}
+}
+function fullSync(){guard(()=>{S.lastSync=0;S.lastPush=0;persist();sync()})}
+initH();
+
+/* حالة الاتصال */
+function net(){$('#off').style.display=navigator.onLine?'none':'block';if(navigator.onLine)sync();else setCloud('off')}
+addEventListener('online',net);addEventListener('offline',net);net();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+setInterval(()=>{if(!document.hidden)sync()},60000);
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+render();
+</script>
+</body>
+</html>
